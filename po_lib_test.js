@@ -2,10 +2,21 @@
 // og bruker innloggingen til den som har fanen åpen.
 (() => {
   if (window.__vaerd && window.__vaerd.v === 36) return;
-  // ⛔ Sperret klient: Montgomery AS (org.nr. 912 890 201) skal aldri hentes eller røres, uansett skrivemåte.
-  const SPERRET = s => { const t = String(s == null ? '' : s); return /montgomery/i.test(t) || /(^|\D)912\s?890\s?201(\D|$)/.test(t) || t.replace(/\D/g, '') === '912890201'; };
+  // ⛔ Sperrede klienter skal aldri hentes eller røres, uansett skrivemåte. Koden ligger åpent, så her står bare fingeravtrykk – aldri navn eller org.nr.
+  const SPERRET = (() => {
+    const ORD = [[10, -427342445, "axyd1q1lwf6ujlpvk1a5narns"]], TALL = ["borpnh2jtxlrp3sifhmknwgc"];
+    const fp1 = (s, q) => { let a = 0xdeadbeef ^ q, b = 0x41c6ce57 ^ q; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909); b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909); return (b >>> 0).toString(36) + (a >>> 0).toString(36); };
+    const fp = s => fp1(s, 7) + fp1(s, 99), B = 16777619;
+    // Finner ordet hvor som helst i teksten (også inni andre ord), med rullende sum slik at lange tekster går raskt.
+    const har = (t, [n, sum, avtrykk]) => { if (t.length < n) return false; let h = 0, p = 1; for (let i = 0; i < n; i++) { h = Math.imul(h, B) + t.charCodeAt(i) | 0; if (i) p = Math.imul(p, B); } for (let i = 0; ; i++) { if (h === sum && fp(t.substr(i, n)) === avtrykk) return true; if (i + n >= t.length) return false; h = Math.imul(h - Math.imul(t.charCodeAt(i), p) | 0, B) + t.charCodeAt(i + n) | 0; } };
+    return s => {
+      const t = String(s == null ? '' : s), l = t.toLowerCase(); if (ORD.some(o => har(l, o))) return true;
+      for (const m of t.matchAll(/(?<!\d)(?=(\d{3}\s?\d{3}\s?\d{3})(?!\d))/g)) if (TALL.includes(fp(m[1].replace(/\s/g, '')))) return true;
+      const d = t.replace(/\D/g, ''); return d.length === 9 && TALL.includes(fp(d));
+    };
+  })();
   const sperret = (...v) => v.some(SPERRET);
-  const SPERRET_MSG = 'Montgomery AS er ikke godkjent for bruk av Claude og hentes ikke.';
+  const SPERRET_MSG = 'Klienten er ikke godkjent for bruk av Claude og hentes ikke.';
   const x = (m, url, body, h) => new Promise(res => { const r = new XMLHttpRequest(); r.open(m, url); r.timeout = 120000; for (const k in h) r.setRequestHeader(k, h[k]); r.onload = () => res({ s: r.status, t: r.responseText }); r.onerror = () => res({ s: -1, t: '' }); r.ontimeout = () => res({ s: -2, t: '' }); r.send(body); });
   const tok = async cid => { const r = await fetch('/privileges/token?clientId=' + encodeURIComponent(cid)); if (!r.ok) throw new Error('Fikk ikke tilgang til klienten (' + r.status + ')'); return (await r.json()).fullToken; };
   const hdr = (cid, t) => ({ "__RequestVerificationToken": null, "x-csrf": "1", "GoClientId": cid, "GoClientToken": t, "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" });
@@ -637,7 +648,7 @@
     // 1.9.9: valutaen endres ALDRI stille. PowerOffice lagret bilaget i NOK da Bilagsflyt satte en annen valuta uten kurs.
     // Er bilaget godkjent i en annen valuta enn det står i PowerOffice, stopper vi – valutaen (og kursen) settes på bilaget i PowerOffice.
     if ((valuta || 'NOK') !== (send.currencyCode || 'NOK')) throw new Error('Bilaget står i ' + (send.currencyCode || 'NOK') + ' i PowerOffice, men er godkjent i ' + (valuta || 'NOK') + ' i Bilagsflyt. Sett valuta ' + (valuta || 'NOK') + ' på bilaget i PowerOffice (da henter PowerOffice kursen), og før på nytt. Ingenting er ført.');
-    // 1.8.2: fast godkjenner per klient (f.eks. Jan Tore hos Periode) – sendes som «Send til godkjenning» med valgt godkjenner, slik PowerOffice-dialogen gjør.
+    // 1.8.2: fast godkjenner per klient – sendes som «Send til godkjenning» med valgt godkjenner, slik PowerOffice-dialogen gjør.
     let url = '/api/accounts/journal/entry/entry';
     const gk = await finnGodkjenner(cid, w.godkjennerId, w.godkjennerNavn);
     if (gk) url += '?' + qs({ approverUserId: gk.id, approverUserIds: gk.id, approverName: gk.navn || '', approvalComment: '' });
